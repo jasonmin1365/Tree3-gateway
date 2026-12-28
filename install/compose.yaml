@@ -63,21 +63,30 @@ services:
       timeout: 5s
       retries: 12
   mihomo:
-    image: tree3-metacubexd-custom:1.273.1
+    image: tree3-network:1.0.0
     pull_policy: never
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=96m,mode=1777,noexec,nosuid
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     ports:
       - "127.0.0.1:18080:8080"
-      - "127.0.0.1:19090:9090"
     volumes:
       - mihomo_data:/data
     environment:
       CONTROL_TOKEN: ${CONTROL_TOKEN:?required}
       CLASH_SECRET: ${CLASH_SECRET:?required}
-      DEFAULT_BACKEND_URL: http://127.0.0.1:19090
       TZ: Asia/Shanghai
     healthcheck:
-      test: [CMD, wget, -q, -T, "5", -O, /dev/null, "http://127.0.0.1:8080/"]
+      test: [CMD, wget, -q, -T, "5", -O, /dev/null, "http://127.0.0.1:8080/health"]
       interval: 10s
       timeout: 6s
       retries: 12

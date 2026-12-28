@@ -1,6 +1,6 @@
 ---
 name: tree3-gateway-install
-description: 在全新的 Ubuntu 22.04 LTS 及以上 x86_64 服务器上，从 Tree3-gateway GitHub 仓库一键安装 Sub2API、定制 MetaCubeXD/Mihomo 和数据库依赖。用于换服务器或全新部署，不用于覆盖现有实例、迁移数据或升级。
+description: 在全新的 Ubuntu 22.04 LTS 及以上 x86_64 服务器上，从 Tree3-gateway GitHub 仓库一键安装 Sub2API、Tree3 Network（MetaCubeXD 控制服务和 Mihomo） 和数据库依赖。用于换服务器或全新部署，不用于覆盖现有实例、迁移数据或升级。
 ---
 
 # Tree3 中转站安装
@@ -15,9 +15,9 @@ description: 在全新的 Ubuntu 22.04 LTS 及以上 x86_64 服务器上，从 T
 安装器提示输入管理员邮箱，在新机生成凭据，默认安装到 `/opt/tree3-gateway`。需要访问界面时，在客户端建立 SSH 转发：
 
 ```bash
-ssh -N -L 18081:127.0.0.1:18081 -L 18080:127.0.0.1:18080 -L 19090:127.0.0.1:19090 用户@新服务器
+ssh -N -L 18081:127.0.0.1:18081 -L 18080:127.0.0.1:18080 用户@新服务器
 ```
 
-- Sub2API：`http://127.0.0.1:18081`；面板：`http://127.0.0.1:18080`。管理员密码和 Mihomo API 密钥保存在新机 `/opt/tree3-gateway/.env`（仅 root 可读）。只在新机查看，不输出到对话。
-- 新机需能访问 GitHub、Docker 镜像仓库，未安装 Docker 时还需访问 Docker 官方 APT 源。已有安装目录、冲突端口或不完整 Docker 环境时停止，不覆盖，也不自动卸载。
-- 安装后由用户添加上游凭据；需要代理时在定制面板导入并激活配置，再在 Sub2API 中按账号配置 `http://mihomo:监听端口`。两服务在同一 Docker 网络；不自动迁移账号、数据库或订阅，也不公开代理监听。
+- Sub2API：`http://127.0.0.1:18081`；面板：`http://127.0.0.1:18080`。管理员密码和网络面板管理密钥 CONTROL_TOKEN保存在新机 `/opt/tree3-gateway/.env`（仅 root 可读）。只在新机查看，不输出到对话。
+- 新机需能访问 GitHub、npm 和 Docker 镜像仓库，未安装 Docker 时还需访问 Docker 官方 APT 源。已有安装目录、冲突端口或不完整 Docker 环境时停止，不覆盖，也不自动卸载。
+- 安装后由用户添加上游凭据；需要代理时在网络面板添加住宅代理、检查并应用配置（机场订阅可选），再在 Sub2API 中按账号配置 `http://mihomo:监听端口`。两服务在同一 Docker 网络；不自动迁移账号、数据库或订阅，也不公开代理监听。

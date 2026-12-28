@@ -1,6 +1,17 @@
 # Tree3-gateway
 
-Tree3 中转站的开源组件源码和定制网络面板构建包。本仓库不包含服务器配置、真实订阅链接、账号凭据、数据库、日志或运行数据。
+Tree3 中转站有两个管理入口。Sub2API 负责账号，Tree3 Network 负责住宅代理、可选的机场节点和固定监听端口。仓库不包含真实账号、订阅、服务器凭据或运行数据。
+
+| 管理入口 | 服务 | 用途 |
+| --- | --- | --- |
+| `127.0.0.1:18081` | 原版 Sub2API | 账号、权限和上游代理绑定 |
+| `127.0.0.1:18080` | Tree3 Network 1.0.0 | 住宅线路、多机场订阅、监听检查、流量、事件和配置快照 |
+
+网络面板的[源码和操作说明](network/README.md)独立于 Sub2API。它使用 [MetaCubeXD v1.281.1 控制服务](https://github.com/MetaCubeX/metacubexd/releases/tag/v1.281.1)和 [Mihomo v1.19.36](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36)，构建时校验基础镜像和内核摘要。新线路可以直接连接住宅代理，无需添加机场。需要中转时，从已启用的机场订阅中手动选择节点。
+
+**已有旧版部署**请先读[仅升级网络面板](network/README.md#仅升级网络面板)。全新安装器不会覆盖旧环境。旧包保留在 `packages/`，现有 Sub2API、PostgreSQL 和 Redis 服务定义保持原样。
+
+## 历史源码归档
 
 | 组件 | 随包版本 | 上游 |
 | --- | --- | --- |
@@ -17,7 +28,7 @@ Tree3 中转站的开源组件源码和定制网络面板构建包。本仓库�
 
 ## 在新服务器上一键安装
 
-适用环境：**Ubuntu 22.04 LTS 或更新版本（x86_64 / amd64）**，拥有 root 或 sudo 权限。服务器须能访问 GitHub、Docker 镜像仓库；未装 Docker 时还须能访问 Docker 官方 APT 源。
+适用环境：**Ubuntu 22.04 LTS 或更新版本（x86_64 / amd64）**，拥有 root 或 sudo 权限。服务器须能访问 GitHub、npm 和 Docker 镜像仓库；未装 Docker 时还须能访问 Docker 官方 APT 源。
 
 在新服务器的 Bash 终端粘贴：
 
@@ -36,16 +47,16 @@ Tree3 中转站的开源组件源码和定制网络面板构建包。本仓库�
 )
 ```
 
-按提示输入 Sub2API 管理员邮箱。安装器使用仓库里的定制面板构建包，部署 Sub2API 0.2.21、MetaCubeXD/Mihomo、PostgreSQL 和 Redis。管理员密码（`ADMIN_PASSWORD`）和面板连接密钥（`CLASH_SECRET`）在新机生成，保存在仅 root 可读的 `/opt/tree3-gateway/.env`。已有安装目录或端口冲突时停止，不覆盖旧数据。
+按提示输入 Sub2API 管理员邮箱。安装器校验并构建 `network/` 源码，部署 Tree3 Network 和原有服务（Sub2API 0.2.21、PostgreSQL、Redis）。Sub2API 管理员密码 `ADMIN_PASSWORD` 和网络面板登录密钥 `CONTROL_TOKEN` 在新机生成，保存在仅 root 可读的 `/opt/tree3-gateway/.env`。已有安装目录或端口冲突时停止，不覆盖旧数据。
 
 管理端口默认只绑定服务器的回环地址。在**你的电脑**运行下面的命令，将 `user@SERVER` 换成新服务器的 SSH 用户和地址：
 
 ```bash
-ssh -N -L 18081:127.0.0.1:18081 -L 18080:127.0.0.1:18080 -L 19090:127.0.0.1:19090 user@SERVER
+ssh -N -L 18081:127.0.0.1:18081 -L 18080:127.0.0.1:18080 user@SERVER
 ```
 
 - Sub2API：`http://127.0.0.1:18081`；登录后添加上游账号。
-- 定制面板：`http://127.0.0.1:18080`；如需代理，导入并激活配置，在 Sub2API 里给对应账号填写 `http://mihomo:监听端口`。
+- 在 `http://127.0.0.1:18080` 用 `CONTROL_TOKEN` 登录。添加住宅代理，检查并应用草稿。在“监听端口”复制内网地址（例如 `http://mihomo:11001`），再到 Sub2API 按账号绑定。不要把 `CLASH_SECRET` 填入网页。
 - Codex 可在项目中调用 [`$tree3-gateway-install`](.agents/skills/tree3-gateway-install/SKILL.md) 按同一流程部署。安装器不迁移旧账号、数据库或订阅。
 
 ### 给 Codex 的安装提示词
@@ -59,6 +70,6 @@ ssh -N -L 18081:127.0.0.1:18081 -L 18080:127.0.0.1:18080 -L 19090:127.0.0.1:1909
 ## 使用归档
 
 - `packages/sub2api-v0.2.21.tar.gz` 是 GitHub 标签 `v0.2.21` 的源码归档，包含 `deploy/` 中的官方 Compose 和配置示例。使用官方 Compose 示例时，把 Sub2API 的镜像固定为 `ghcr.io/wei-shaw/sub2api:0.2.21`，避免随 `latest` 漂移。
-- `packages/metacubexd-custom-1.273.1-source.tar.gz` 是定制面板源码，包含 SOCKS5 链接自动拆分、可选链式代理和可编辑的多监听入口；支持表单编辑现有住宅代理配置，并可显示或隐藏机场订阅链接。
-- `packages/metacubexd-custom-1.273.1-docker-build.tar.gz` 是定制面板的 Docker 构建上下文，包含已构建的前端与 Dockerfile，不是 Docker 镜像导出。可以用 `docker build -t tree3-metacubexd-custom:1.273.1 - < packages/metacubexd-custom-1.273.1-docker-build.tar.gz` 构建；需要先具备 Docker 和对应基础镜像的访问权限。
-- `SHA256SUMS` 对应归档文件。将实际凭据和运行配置保存在部署机器，不要提交到此仓库。
+- `packages/metacubexd-custom-1.273.1-source.tar.gz` 是历史定制面板源码，包含 SOCKS5 链接自动拆分、可选链式代理和可编辑的多监听入口；支持表单编辑现有住宅代理配置，并可显示或隐藏机场订阅链接。
+- `packages/metacubexd-custom-1.273.1-docker-build.tar.gz` 是历史定制面板的 Docker 构建上下文，包含已构建的前端与 Dockerfile，不是 Docker 镜像导出。可以用 `docker build -t tree3-metacubexd-custom:1.273.1 - < packages/metacubexd-custom-1.273.1-docker-build.tar.gz` 构建；需要先具备 Docker 和对应基础镜像的访问权限。
+- `SHA256SUMS` 覆盖历史归档和正式网络镜像的构建输入。将实际凭据和运行配置保存在部署机器，不要提交到此仓库。
