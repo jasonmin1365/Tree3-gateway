@@ -60,8 +60,22 @@ export function findNode(model, id) {
   }
   return {}
 }
+const SG_JP_RE = /(新加坡|狮城|singapore|\bsg\b|🇸🇬|日本|东京|大阪|tokyo|osaka|japan|\bjp\b|🇯🇵)/i
+export function autoNodes(model) {
+  const out = []
+  for (const sub of model.airports) {
+    if (!sub.active) continue
+    for (const node of sub.nodes) {
+      if (!node.missing && SG_JP_RE.test(node.name)) out.push({ sub, node })
+    }
+  }
+  return out
+}
 export function usable(model, a) {
-  if (!a.enabled || !a.front) return a.enabled
+  if (!a.enabled) return false
+  if (a.proto === 'AIRPORT_AUTO') return autoNodes(model).length > 0
+  if (a.proto === 'AIRPORT' && !a.front) return false
+  if (!a.front) return true
   const { sub, node } = findNode(model, a.front)
   return Boolean(sub?.active && node && !node.missing)
 }
@@ -72,13 +86,19 @@ function makeLine(db, value, old) {
   const name = clean(value.name, '代理名称')
   check(!lines.some((a) => a.name === name && id !== a.id), '代理名称已存在。')
   check(
-    ['SOCKS5', 'HTTP', 'HTTPS'].includes(value.proto) && regions.includes(value.region),
+    ['SOCKS5', 'HTTP', 'HTTPS', 'AIRPORT', 'AIRPORT_AUTO'].includes(value.proto) && regions.includes(value.region),
     '请选择有效的协议和地区。',
   )
-  const front = value.front ?? 0
+  const airportAuto = value.proto === 'AIRPORT_AUTO'
+  const airportOnly = value.proto === 'AIRPORT'
+  const noRes = airportOnly || airportAuto
+  const front = airportAuto ? 0 : (value.front ?? 0)
   check(Number.isSafeInteger(front) && front >= 0, '请选择有效的机场节点。')
-  const auth =
-    value.clearAuth === true
+  if (airportAuto) check(autoNodes(db.draft).length > 0, '未找到已启用的新加坡/日本机场节点，请先启用订阅。')
+  if (airportOnly) check(front > 0, '仅机场直出模式请选择一个已启用的机场节点。')
+  const auth = noRes
+    ? { username: '', password: '' }
+    : value.clearAuth === true
       ? credentials('', '')
       : credentials(value.username, value.password || old?.password)
   const a = {
@@ -86,8 +106,8 @@ function makeLine(db, value, old) {
     name,
     region: value.region,
     isp: clean(value.isp ?? '', '运营商', 80, true),
-    host: host(value.host),
-    remote: port(value.remote),
+    host: noRes ? '' : host(value.host),
+    remote: noRes ? 0 : port(value.remote),
     proto: value.proto,
     ...auth,
     front,
@@ -98,19 +118,28 @@ function makeLine(db, value, old) {
     refs: clean(value.refs ?? '', '绑定备注', 256, true),
   }
   if (old) check(!value.port || Number(value.port) === old.port, '已分配的监听端口不可修改。')
-  if (front && front !== old?.front)
+  if (front && (front !== old?.front || (airportOnly && old?.proto !== 'AIRPORT')))
     check(usable(db.draft, { ...a, enabled: true }), '机场节点已停用或已失效。')
   const same = (b) => b.host === a.host && b.remote === a.remote && b.username === a.username
-  if (old?.legacy)
+  if (!noRes && old?.legacy)
     a.legacy = same(old) && old.password === a.password && old.front === a.front && old.proto === a.proto
-  if (old?.password && !value.password && !value.clearAuth) {
+  if (!noRes && old?.password && !value.password && !value.clearAuth) {
     check(same(old) && old.proto === a.proto, '更换主机、端口、协议或用户名时请重新输入密码，或清除凭据。')
   }
   while (!old && lines.some((b) => b.listenerName === a.listenerName)) a.listenerName += '-new'
-  check(
-    !lines.some((b) => id !== b.id && same(b) && !(b.legacy && a.legacy)),
-    '该住宅地址、端口和用户名已有绑定。请为新线路指定独立出口。',
-  )
+  if (airportOnly) {
+    check(
+      !lines.some((b) => id !== b.id && b.proto === 'AIRPORT' && b.front === a.front),
+      '该机场节点已有直出线路，请勿重复绑定同一节点。',
+    )
+  } else if (!airportAuto) {
+    check(
+      !lines.some(
+        (b) => id !== b.id && b.proto !== 'AIRPORT' && b.proto !== 'AIRPORT_AUTO' && same(b) && !(b.legacy && a.legacy),
+      ),
+      '该住宅地址、端口和用户名已有绑定。请为新线路指定独立出口。',
+    )
+  }
   return a
 }
 
@@ -252,11 +281,48 @@ export async function change(db, input, fetcher = fetchFeed) {
 
 export function configOf(model) {
   const proxies = [],
+    groups = [],
     listeners = []
   const used = new Set()
   // Only a bound, enabled airport node can enter the configuration.
   for (const a of model.lines) {
     if (!usable(model, a)) continue
+    if (a.proto === 'AIRPORT_AUTO') {
+      const nodes = autoNodes(model)
+      if (!nodes.length) continue
+      const members = []
+      for (const { node } of nodes) {
+        const hop = `airport-${node.id}`
+        if (!used.has(hop)) {
+          proxies.push({ ...node.config, name: hop })
+          used.add(hop)
+        }
+        members.push(hop)
+      }
+      const groupName = `auto-${a.id}`
+      groups.push({
+        name: groupName,
+        type: 'url-test',
+        proxies: members,
+        url: 'https://www.gstatic.com/generate_204',
+        interval: 180,
+        timeout: 5000,
+        tolerance: 150,
+        lazy: false,
+      })
+      listeners.push({ name: a.listenerName, type: 'http', listen: a.listen, port: a.port, proxy: groupName })
+      continue
+    }
+    if (a.proto === 'AIRPORT') {
+      const { node } = findNode(model, a.front)
+      const hop = `airport-${node.id}`
+      if (!used.has(hop)) {
+        proxies.push({ ...node.config, name: hop })
+        used.add(hop)
+      }
+      listeners.push({ name: a.listenerName, type: 'http', listen: a.listen, port: a.port, proxy: hop })
+      continue
+    }
     const key = a.legacy ? 'Tree3-Residential' : `home-${a.id}`
     const outbound = {
       name: key,
@@ -286,6 +352,7 @@ export function configOf(model) {
     tun: { enable: false },
     'allow-lan': false,
     proxies,
+    ...(groups.length ? { 'proxy-groups': groups } : {}),
     listeners,
     rules: ['MATCH,REJECT'],
   }

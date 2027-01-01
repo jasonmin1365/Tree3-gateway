@@ -1,6 +1,6 @@
 services:
   sub2api:
-    image: ghcr.io/wei-shaw/sub2api:0.2.21
+    image: ghcr.io/wei-shaw/sub2api:0.2.34
     restart: unless-stopped
     ports:
       - "127.0.0.1:18081:8080"

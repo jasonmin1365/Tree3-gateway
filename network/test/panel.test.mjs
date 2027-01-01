@@ -116,3 +116,11 @@ test('public UI cannot forward arbitrary controller paths and API requires an au
   assert.equal((await call('/api/logout', {}, headers)).status, 200)
   assert.equal((await call('/api/state', undefined, headers)).status, 401)
 })
+
+test('testNode rejects unknown node id cleanly with PanelError', async (t) => {
+  const { panel } = await environment(t)
+  await assert.rejects(
+    panel.action({ kind: 'testNode', id: 999999, revision: panel.db.revision }),
+    (e) => e.status === 400 && /绑定到已应用的线路/.test(e.message),
+  )
+})

@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { change, configOf, fromLegacy, publicModel, same, usable, findNode } from './model.mjs'
+import { change, configOf, fromLegacy, publicModel, same, usable, findNode, autoNodes } from './model.mjs'
 import { check, PanelError } from './validate.mjs'
 import { inspect, clash } from './kernel.mjs'
 import { testLines, Monitor } from './monitor.mjs'
@@ -270,11 +270,15 @@ export class Panel {
       }
       if (input.kind === 'testNode') {
         const { node, sub } = findNode(db.applied, input.id)
+        const loadedInAuto =
+          Boolean(node) &&
+          db.applied.lines.some((a) => a.proto === 'AIRPORT_AUTO' && usable(db.applied, a)) &&
+          autoNodes(db.applied).some((x) => x.node.id === node.id)
         check(
           sub?.active &&
             node &&
             !node.missing &&
-            db.applied.lines.some((a) => a.front === node.id && usable(db.applied, a)),
+            (db.applied.lines.some((a) => a.front === node.id && usable(db.applied, a)) || loadedInAuto),
           '请先将此节点绑定到已应用的线路。',
         )
         const url = encodeURIComponent('https://www.gstatic.com/generate_204')

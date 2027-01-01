@@ -260,3 +260,50 @@ test('editing a saved destination cannot send the old password to an unconfirmed
   )
   assert.equal(a.host, 'res1.example.test')
 })
+
+test('airport-only mode binds directly to a single node without residential host or duplicate binding', async () => {
+  const db = initial()
+  await change(db, { kind: 'addSubs', items: [{ ...sub(1), active: true }] }, async () => fixture('Tokyo 01'))
+  const nodeId = db.draft.airports[0].nodes[0].id
+  await assert.rejects(
+    change(db, { kind: 'line', name: '缺失节点', region: 'JP', proto: 'AIRPORT', front: 0 }),
+    /请选择一个已启用的机场节点/,
+  )
+  await change(db, { kind: 'line', name: '机场直出', region: 'JP', proto: 'AIRPORT', front: nodeId })
+  const a = db.draft.lines[0]
+  assert.equal(a.host, '')
+  assert.equal(a.remote, 0)
+  const cfg = configOf(db.draft)
+  assert.equal(cfg['proxy-groups'], undefined)
+  assert.equal(cfg.proxies.length, 1)
+  assert.equal(cfg.proxies[0]['dialer-proxy'], undefined)
+  assert.equal(cfg.listeners[0].proxy, `airport-${nodeId}`)
+  await assert.rejects(
+    change(db, { kind: 'line', name: '重复节点', region: 'JP', proto: 'AIRPORT', front: nodeId }),
+    /请勿重复绑定同一节点/,
+  )
+})
+
+test('airport-auto mode builds url-test group strictly from active SG/JP nodes', async () => {
+  const db = initial()
+  await assert.rejects(
+    change(db, { kind: 'line', name: '自动线路', region: 'SG', proto: 'AIRPORT_AUTO' }),
+    /未找到已启用的新加坡\/日本机场节点/,
+  )
+  await change(db, { kind: 'addSubs', items: [{ ...sub(1), active: true }] }, async () =>
+    parseFeed(`proxies:
+  - {name: 'Singapore 01', type: http, server: sg.example.test, port: 7891}
+  - {name: '🇯🇵 Tokyo 02', type: http, server: jp.example.test, port: 7892}
+  - {name: 'US West 01', type: http, server: us.example.test, port: 7893}
+`),
+  )
+  await change(db, { kind: 'line', name: '自动线路', region: 'SG', proto: 'AIRPORT_AUTO' })
+  const cfg = configOf(db.draft)
+  assert.equal(cfg.proxies.length, 2)
+  assert.equal(cfg['proxy-groups'].length, 1)
+  assert.equal(cfg['proxy-groups'][0].type, 'url-test')
+  assert.equal(cfg['proxy-groups'][0].proxies.length, 2)
+  assert.equal(cfg.listeners[0].proxy, cfg['proxy-groups'][0].name)
+  await change(db, { kind: 'switch', id: db.draft.airports[0].id, on: false })
+  assert.equal(configOf(db.draft).listeners.length, 0)
+})

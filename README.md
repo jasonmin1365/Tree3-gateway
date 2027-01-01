@@ -72,7 +72,14 @@ sudo grep -E '^(ADMIN_EMAIL|ADMIN_PASSWORD|CONTROL_TOKEN)=' /opt/tree3-gateway/.
 )
 ```
 
-按提示输入 Sub2API 管理员邮箱。安装器校验并构建 `network/` 源码，部署 Tree3 Network 和原有服务（Sub2API 0.2.21、PostgreSQL、Redis）。Sub2API 管理员密码 `ADMIN_PASSWORD` 和网络面板登录密钥 `CONTROL_TOKEN` 在新机生成，保存在仅 root 可读的 `/opt/tree3-gateway/.env`。已有安装目录或端口冲突时停止，不覆盖旧数据。
+按提示输入 Sub2API 管理员邮箱。安装器校验并构建 `network/` 源码，部署 Tree3 Network 和原有服务（Sub2API 0.2.34、PostgreSQL、Redis）。Sub2API 管理员密码 `ADMIN_PASSWORD` 和网络面板登录密钥 `CONTROL_TOKEN` 在新机生成，保存在仅 root 可读的 `/opt/tree3-gateway/.env`。已有安装目录或端口冲突时停止，不覆盖旧数据。
+
+## 内网面板与外网纯 API 隔离参考
+
+如果需要「公司内网访问管理面板 + 外网域名仅放行 API（独立 Cloudflare Tunnel）」的部署方案，以及 Sub2API 升级、WSL2/Windows 共存与机场节点调优的踩坑记录，请参阅：
+
+- [部署改动与踩坑记录](docs/deployment-and-pitfalls.md)
+- 脱敏参考模板：[`deploy/compose.lan-api.example.yaml`](deploy/compose.lan-api.example.yaml) 与 [`deploy/nginx.lan-api.example.conf`](deploy/nginx.lan-api.example.conf)
 
 ## 历史源码归档
 

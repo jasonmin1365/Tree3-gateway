@@ -15,6 +15,9 @@ const navItems = [
 const subOf = (id) => airports.find((s) => s.id === +id)
 const members = (id) => Object.entries(fronts).filter(([i, n]) => n.sub === +id)
 const boundLines = (id) => data.filter((a) => a.front && fronts[a.front]?.sub === +id)
+const SG_JP_RE = /(新加坡|狮城|singapore|\bsg\b|🇸🇬|日本|东京|大阪|tokyo|osaka|japan|\bjp\b|🇯🇵)/i
+const inAuto = (i) =>
+  data.some((a) => a.proto === 'AIRPORT_AUTO' && a.enabled) && SG_JP_RE.test(fronts[i]?.name || '')
 const allowedNode = (i) => +i === 0 || (!!subOf(fronts[i]?.sub)?.active && !fronts[i]?.missing)
 function airportOptions(id = 0) {
   let out = `<option value="0" ${+id === 0 ? 'selected' : ''}>不使用机场（直连住宅代理）</option>`
@@ -25,8 +28,13 @@ function airportOptions(id = 0) {
   }
   return out
 }
-function airportHint(id) {
-  if (!+id) return '直接连接住宅代理，无需机场订阅。'
+function airportHint(id, proto = '') {
+  if (proto === 'AIRPORT_AUTO')
+    return '自动测速并在已启用的新加坡/日本节点中优选与故障切换（每 180 秒测速，容差 150 ms）。'
+  if (!+id)
+    return proto === 'AIRPORT'
+      ? '仅机场直出模式必须选择一个已启用的机场节点（请先在「机场节点」中添加并启用订阅）。'
+      : '直接连接住宅代理，无需机场订阅。'
   const s = subOf(fronts[id]?.sub)
   return fronts[id]?.missing
     ? '此节点已从订阅中移除。线路保持暂停，请选择可用节点。'
@@ -70,7 +78,7 @@ function airportView() {
             : n.lat > 0
               ? badge('正常')
               : badge('未检测', 'dim')
-      return `<div class="airGrid airportNodes" data-nid="${i}"><span class="flex airportIdent"><span class="siteicon">${I('share', 15)}</span><b class="ellipsis" title="${esc(n.name)}">${esc(n.name)}</b></span><span class="airOrigin ellipsis" title="${esc(s.name)}">${esc(s.name)} · ${esc(n.type?.toUpperCase())}</span><span class="nodelat">${eligible && countRef(+i) ? btn(n.lat > 0 ? n.lat + ' ms' : '检测', 'nodeTest', '', 'small', i) : '—'}</span><span class="nodeMode">${st}</span><span class="nodeRef muted" data-label="关联">${countRef(+i)} 条</span><span class="nodeLink">${btn('查看线路', 'showNode', '', 'small', i)}</span></div>`
+      return `<div class="airGrid airportNodes" data-nid="${i}"><span class="flex airportIdent"><span class="siteicon">${I('share', 15)}</span><b class="ellipsis" title="${esc(n.name)}">${esc(n.name)}</b></span><span class="airOrigin ellipsis" title="${esc(s.name)}">${esc(s.name)} · ${esc(n.type?.toUpperCase())}</span><span class="nodelat">${eligible && (countRef(+i) || inAuto(+i)) ? btn(n.lat > 0 ? n.lat + ' ms' : '检测', 'nodeTest', '', 'small', i) : '—'}</span><span class="nodeMode">${st}</span><span class="nodeRef muted" data-label="关联">${countRef(+i)} 条</span><span class="nodeLink">${btn('查看线路', 'showNode', '', 'small', i)}</span></div>`
     }),
   )
   let picker = `<label class="bareselect"><select id="airFilter" aria-label="按机场订阅筛选"><option value="0">全部订阅</option>${airports.map((s) => `<option value="${s.id}" ${s.id === airportFilter ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>${I('down', 14)}</label>`
@@ -100,7 +108,7 @@ const btn = (label, a, icon = '', type = '', id = '') =>
   `<button type="button" class="btn ${type}" data-action="${a}" data-id="${id}">${icon ? I(icon, 16) : ''}${label}</button>`
 const badge = (text, cl = 'green') => `<span class="state ${cl}"><i class="dot"></i>${text}</span>`
 function ident(a) {
-  return `<button class="ident flex" data-action="detail" data-id="${a.id}">${flag(a.region)}<div><b title="${esc(a.name)}">${esc(a.name)}</b><div class="subtxt">${a.legacy ? '旧版共享 · ' : a.isp ? esc(a.isp) + ' · ' : ''}${a.proto}</div></div></button>`
+  return `<button class="ident flex" data-action="detail" data-id="${a.id}">${flag(a.region)}<div><b title="${esc(a.name)}">${esc(a.name)}</b><div class="subtxt">${a.legacy ? '旧版共享 · ' : a.isp ? esc(a.isp) + ' · ' : ''}${a.proto === 'AIRPORT_AUTO' ? '自动切换 · SG/JP' : a.proto === 'AIRPORT' ? '仅机场直出' : a.proto}</div></div></button>`
 }
 function title(name, actions = '') {
   return `<div class="pageTitle"><h1>${name}</h1><div class="flex">${actions}</div></div>`
@@ -247,7 +255,7 @@ function fill() {
  <td class="check"><input type="checkbox" aria-label="选择 ${esc(a.name)}" data-select="${a.id}" ${selected.has(a.id) ? 'checked' : ''}></td><td class="identity">${ident(a)}</td>
  <td class="ipcell"><button class="mono addr" ${a.ip ? 'title="复制出口 IP"' : 'disabled'} data-action="copy" data-id="${a.id}">${a.ip ? esc(a.ip) + I('copy', 13) : '未检测'}</button></td>
  <td class="porta"><span class="mono">${a.port}</span></td>
- <td class="forward midOnly"><span class="pre">${a.front ? I('share', 14) + esc(fronts[a.front]?.name) : '不使用机场'}</span></td><td class="delaycell">${delay(a)}</td>
+ <td class="forward midOnly"><span class="pre">${a.proto === 'AIRPORT_AUTO' ? I('share', 14) + 'SG/JP 自动切换' : a.front ? I('share', 14) + esc(fronts[a.front]?.name) : '不使用机场'}</span></td><td class="delaycell">${delay(a)}</td>
  <td class="accountcell wideOnly"><button class="assoc" data-action="accounts" data-id="${a.id}" title="查看绑定备注">${I('users', 15)}${a.refs ? '已标记' : '—'}</button></td>
  <td class="statuscell">${status(a)}</td><td class="ops"><div class="ctrls">${iconbtn('signals', '检测线路', 'test', a.id, 'testone')}${iconbtn('edit', '编辑代理', 'edit', a.id, 'editbtn')}${iconbtn('more', '更多操作', 'more', a.id)}</div></td></tr>`,
    )
@@ -305,11 +313,22 @@ const section = (heading, what) =>
 const pairs = (items) =>
   `<dl class="infoPairs">${items.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>`
 function route(a) {
-  let bits = [
-    ['box', '网关', a.port ? '端口 ' + a.port : '内网'],
-    ...(a.front ? [['share', fronts[a.front]?.name, '机场节点']] : []),
-    ['globe', a.name || '住宅代理', regions[a.region] || '出口'],
-  ]
+  let bits =
+    a.proto === 'AIRPORT_AUTO'
+      ? [
+          ['box', '网关', a.port ? '端口 ' + a.port : '内网'],
+          ['share', '自动切换 (SG/JP)', '测速优选·故障切'],
+        ]
+      : a.proto === 'AIRPORT'
+        ? [
+            ['box', '网关', a.port ? '端口 ' + a.port : '内网'],
+            ['share', a.front ? fronts[a.front]?.name : '请选择机场节点', regions[a.region] || '机场直出'],
+          ]
+        : [
+            ['box', '网关', a.port ? '端口 ' + a.port : '内网'],
+            ...(a.front ? [['share', fronts[a.front]?.name, '机场节点']] : []),
+            ['globe', a.name || '住宅代理', regions[a.region] || '出口'],
+          ]
   return `<div class="route">${bits.map(([ico, n, t], i) => `<div class="station"><span class="pin" ${(a.front && (!allowedNode(a.front) || fronts[a.front].lat < 0) && i === 1) || (a.ms === -1 && i === bits.length - 1) ? 'style="color:var(--bad);background:var(--errorbg)"' : ''}>${I(ico, 18)}</span><b>${esc(n)}</b><small>${esc(t)}</small></div>`).join('<div class="arrow"></div>')}</div>`
 }
 const options = (o, v) =>
@@ -511,7 +530,7 @@ let current = hashPage(),
   timer,
   openedId = null,
   busy = false
-let session = sessionStorage.getItem('tree3-session') || ''
+let session = localStorage.getItem('tree3-session') || ''
 const selected = new Set(),
   testing = new Set()
 const rowOf = (id) => data.find((a) => a.id === +id)
@@ -611,7 +630,7 @@ async function api(path, body) {
 function loginScreen() {
   session = ''
   state = null
-  sessionStorage.removeItem('tree3-session')
+  localStorage.removeItem('tree3-session')
   closeModal()
   closePopup()
   clearFilters()
@@ -619,21 +638,24 @@ function loginScreen() {
   for (const key of ['#top', '#main', '#side']) $(key).replaceChildren()
   $('#login').innerHTML =
     `<form class="panel loginBox"><div class="brand">${brand}<div class="wordmark">Tree3<span>Network</span></div></div>
-  <h1>登录网络管理面板</h1><label class="field"><span>管理密钥</span><input type="password" id="token" autocomplete="current-password" required placeholder="CONTROL_TOKEN"></label>
-  <p class="muted">使用服务器 .env 文件中的 CONTROL_TOKEN。登录会话仅在此标签页有效，最长 8 小时。</p><div class="err" role="alert" id="loginError"></div>
+  <h1>登录网络管理面板</h1><label class="field"><span>管理员邮箱（可选）</span><input type="email" id="email" name="username" autocomplete="username" placeholder="使用 CONTROL_TOKEN 密钥登录时留空"></label>
+  <label class="field"><span>密码 / 管理密钥</span><input type="password" id="token" name="password" autocomplete="current-password" required placeholder="密码或 CONTROL_TOKEN"></label>
+  <p class="muted">使用服务器 .env 中的 CONTROL_TOKEN 登录；若配置为「邮箱:密码」格式可填写邮箱与密码，会话最长 8 小时。</p><div class="err" role="alert" id="loginError"></div>
   <button type="submit" class="btn primary">登录</button></form>`
   $('#login form').onsubmit = async (event) => {
     event.preventDefault()
     const button = $('#login button')
     button.disabled = true
+    const email = $('#email').value.trim().toLowerCase()
     try {
-      const res = await api('login', { token: $('#token').value })
+      const res = await api('login', { token: email ? email + ':' + $('#token').value : $('#token').value })
       $('#token').value = ''
       session = res.session
-      sessionStorage.setItem('tree3-session', session)
+      localStorage.setItem('tree3-session', session)
       await reload()
     } catch (e) {
-      if ($('#loginError')) $('#loginError').textContent = e.message
+      if ($('#loginError'))
+        $('#loginError').textContent = e.code === 401 ? (email ? '邮箱或密码不正确。' : '管理密钥不正确。') : e.message
       button.disabled = false
     }
   }
@@ -881,13 +903,15 @@ function detail(a) {
         pairs([
           ['出口 IP', esc(a.ip || '未检测')],
           ['内网地址', `<span class="mono">http://mihomo:${a.port}</span>`],
-          ['代理主机', esc(a.host) + ' · ' + a.remote],
-          ['代理协议', a.proto],
+          ['代理主机', a.proto === 'AIRPORT_AUTO' ? '自动筛选新加坡/日本机场节点' : a.proto === 'AIRPORT' ? '直出机场节点（无住宅代理）' : esc(a.host) + ' · ' + a.remote],
+          ['代理协议', a.proto === 'AIRPORT_AUTO' ? '仅机场自动切换（SG/JP测速）' : a.proto === 'AIRPORT' ? '仅机场直出' : a.proto],
           [
             '机场节点',
-            a.front
-              ? esc(fronts[a.front].name) + ' · ' + esc(subOf(fronts[a.front].sub).name)
-              : '不使用机场',
+            a.proto === 'AIRPORT_AUTO'
+              ? 'SG/JP 自动测速与故障切换'
+              : a.front
+                ? esc(fronts[a.front].name) + ' · ' + esc(subOf(fronts[a.front].sub).name)
+                : '不使用机场',
           ],
           ['最近耗时', delay(a)],
           ['最近检测', dateText(a.at)],
@@ -921,9 +945,9 @@ function edit(item) {
       ${field('代理名称', inp('fName', a.name, '如 新加坡 03', 80))}
       ${field('所在地区', `<select id="fRegion">${options(regions, a.region)}</select>`)}
       ${field('运营商（可选）', inp('fIsp', a.isp, '如 Singtel', 80))}
-      ${field('代理协议', `<select id="fProto">${options({ SOCKS5: 'SOCKS5', HTTP: 'HTTP', HTTPS: 'HTTPS' }, a.proto)}</select>`)}
+      ${field('代理协议', `<select id="fProto">${options({ AIRPORT_AUTO: '仅机场自动切换（SG/JP测速）', AIRPORT: '仅机场直出（不配住宅）', SOCKS5: 'SOCKS5', HTTP: 'HTTP', HTTPS: 'HTTPS' }, a.proto)}</select>`)}
       ${field('代理主机', inp('fHost', a.host, '域名或公网 IP', 255))}
-      ${field('远程端口', inp('fRemote', a.remote, '1080', 5))}
+      ${field('远程端口', inp('fRemote', a.remote || 1080, '1080', 5))}
       ${field('用户名（可选）', inp('fUser', a.username, '无需认证时留空', 512))}
       ${field('密码', `<input id="fPass" type="password" autocomplete="new-password" maxlength="1024" placeholder="${a.hasAuth ? '留空保留现有密码' : '与用户名一起填写'}">`)}
       ${a.hasAuth ? '<label class="inline span"><input type="checkbox" id="clearAuth"> 清除已保存的用户名和密码</label>' : ''}
@@ -933,24 +957,35 @@ function edit(item) {
       section(
         '网络路径',
         `<div class="fields">${field('内网监听端口', item ? `<input id="fPort" readonly value="${a.port}" title="已固定的入口端口">` : inp('fPort', a.port, '11001', 5))}
-      ${field('机场节点（可选）', `<select id="fFront">${airportOptions(a.front)}</select>`)}</div>
-      <div id="fHint" class="airCaption">${airportHint(a.front)}</div><div id="fRoute">${route(a)}</div>
+      ${field('机场节点（仅机场模式必选）', `<select id="fFront">${airportOptions(a.front)}</select>`)}</div>
+      <div id="fHint" class="airCaption">${airportHint(a.front, a.proto)}</div><div id="fRoute">${route(a)}</div>
       ${note('端口固定。代理不可用时停止转发，不自动切换出口。')}<p class="err" role="alert" id="error"></p>`,
       ),
     btn('取消', 'close') + btn('保存草稿', 'save', 'check', 'primary', a.id || ''),
     true,
   )
-  $('#fName').focus()
-  for (const key of ['#fName', '#fPort', '#fRegion', '#fFront'])
-    $(key).oninput = () => {
-      $('#fHint').innerHTML = airportHint(+getValue('#fFront'))
-      $('#fRoute').innerHTML = route({
-        name: getValue('#fName'),
-        region: getValue('#fRegion'),
-        front: +getValue('#fFront'),
-        port: getValue('#fPort'),
-      })
+  const syncMode = () => {
+    const proto = getValue('#fProto')
+    const auto = proto === 'AIRPORT_AUTO'
+    const air = proto === 'AIRPORT' || auto
+    for (const id of ['#fHost', '#fRemote', '#fUser', '#fPass', '#clearAuth']) {
+      const el = $(id)?.closest('label')
+      if (el) el.style.display = air ? 'none' : ''
     }
+    const frontEl = $('#fFront')?.closest('label')
+    if (frontEl) frontEl.style.display = auto ? 'none' : ''
+    $('#fHint').innerHTML = airportHint(+getValue('#fFront'), proto)
+    $('#fRoute').innerHTML = route({
+      name: getValue('#fName'),
+      region: getValue('#fRegion'),
+      proto,
+      front: +getValue('#fFront'),
+      port: getValue('#fPort'),
+    })
+  }
+  syncMode()
+  $('#fName').focus()
+  for (const key of ['#fName', '#fPort', '#fRegion', '#fFront', '#fProto']) $(key).oninput = syncMode
 }
 
 function importDlg() {
